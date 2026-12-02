@@ -119,4 +119,24 @@ class RagEvaluationServiceTest {
         assertThat(result.score()).isLessThanOrEqualTo(2.0);
         assertThat(result.rationale()).contains("extrapolou");
     }
+
+    @Test
+    @DisplayName("Deve retornar fallback amigável quando o Juiz falhar por conexão ou timeout com o Ollama")
+    void shouldReturnFallbackEvaluationWhenJudgeThrowsConnectionException() {
+        IRagJudgeAssistant failingJudge = prompt -> {
+            throw new RuntimeException(new java.io.InterruptedIOException("timeout"));
+        };
+        RagEvaluationService evaluationService = new RagEvaluationService(failingJudge);
+
+        EvaluationResult result = evaluationService.evaluate(
+                "Qualquer pergunta?",
+                "Qualquer resposta",
+                List.of("Contexto")
+        );
+
+        assertThat(result.isAccurate()).isFalse();
+        assertThat(result.score()).isEqualTo(0.0);
+        assertThat(result.rationale()).contains("offline ou inacessível");
+        assertThat(result.evidence()).contains("Falha de conexão com o Ollama");
+    }
 }

@@ -1,8 +1,12 @@
 package com.fatec.easy.service;
 
+import java.io.InterruptedIOException;
+import java.net.ConnectException;
+import java.net.SocketException;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.springframework.stereotype.Service;
@@ -10,6 +14,8 @@ import org.springframework.stereotype.Service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fatec.easy.model.EvaluationResult;
+
+import dev.ai4j.openai4j.OpenAiHttpException;
 
 /**
  * Serviço responsável por avaliar a qualidade da resposta do sistema RAG usando a técnica LLM-as-a-Judge.
@@ -36,8 +42,22 @@ public class RagEvaluationService implements IEvaluationPort {
     @Override
     public EvaluationResult evaluate(String question, String answer, List<String> context) {
         String prompt = buildJudgePrompt(question, answer, context);
-        String raw = ragJudgeAssistant.evaluate(prompt);
-        logger.info(">>>>>> Resposta bruta do Juiz LLM: {}", raw);
+        String raw;
+        try {
+            raw = ragJudgeAssistant.evaluate(prompt);
+            logger.info(">>>>>> Resposta bruta do Juiz LLM: {}", raw);
+        } catch (RuntimeException e) {
+            logger.error(">>>>>> Erro ao comunicar com o Ollama durante a avaliação: {}", e.getMessage());
+            if (isConnectionError(e)) {
+                return new EvaluationResult(
+                        false,
+                        "Avaliação não realizada: o serviço de IA (Ollama) está temporariamente offline ou inacessível.",
+                        0.0,
+                        "Falha de conexão com o Ollama na porta 11434."
+                );
+            }
+            throw e;
+        }
 
         boolean accurate = false;
         double score = 0.0;
@@ -99,6 +119,29 @@ public class RagEvaluationService implements IEvaluationPort {
         }
 
         return new EvaluationResult(accurate, rationale, score, evidence);
+    }
+
+    private boolean isConnectionError(Throwable ex) {
+        Throwable cause = ex;
+        while (cause != null) {
+            if (cause instanceof ConnectException
+                    || cause instanceof InterruptedIOException
+                    || cause instanceof SocketException
+                    || cause instanceof OpenAiHttpException) {
+                return true;
+            }
+            if (cause.getMessage() != null) {
+                String msg = cause.getMessage().toLowerCase();
+                if (msg.contains("connection refused")
+                        || msg.contains("timeout")
+                        || msg.contains("connectex")
+                        || msg.contains("11434")) {
+                    return true;
+                }
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     private String extractJson(String text) {

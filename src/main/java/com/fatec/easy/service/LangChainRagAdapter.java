@@ -1,10 +1,15 @@
 package com.fatec.easy.service;
 
+import java.io.InterruptedIOException;
+import java.net.ConnectException;
+import java.net.SocketException;
 import java.util.List;
+
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.springframework.stereotype.Service;
 
+import dev.ai4j.openai4j.OpenAiHttpException;
 import dev.langchain4j.rag.content.Content;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.query.Query;
@@ -16,6 +21,9 @@ import dev.langchain4j.rag.query.Query;
  */
 @Service
 public class LangChainRagAdapter implements IRetrievalPort, IAnswerGenerationPort {
+
+    public static final String OLLAMA_OFFLINE_MESSAGE = "O serviço de inteligência artificial (Ollama) está temporariamente offline ou inacessível. Verifique se o executável do Ollama está em execução na porta 11434.";
+
     private final Logger logger = LogManager.getLogger(this.getClass());
     private final IRagAssistante ragAssistante;
     private final ContentRetriever contentRetriever;
@@ -55,6 +63,37 @@ public class LangChainRagAdapter implements IRetrievalPort, IAnswerGenerationPor
         if (context == null || context.isEmpty()) {
             return "Não há contexto suficiente para responder com precisão.";
         }
-        return ragAssistante.chat(question);
+        try {
+            return ragAssistante.chat(question);
+        } catch (RuntimeException e) {
+            logger.error(">>>>>> Erro ao comunicar com o Ollama durante a geração: {}", e.getMessage());
+            if (isConnectionError(e)) {
+                return OLLAMA_OFFLINE_MESSAGE;
+            }
+            throw e;
+        }
+    }
+
+    private boolean isConnectionError(Throwable ex) {
+        Throwable cause = ex;
+        while (cause != null) {
+            if (cause instanceof ConnectException
+                    || cause instanceof InterruptedIOException
+                    || cause instanceof SocketException
+                    || cause instanceof OpenAiHttpException) {
+                return true;
+            }
+            if (cause.getMessage() != null) {
+                String msg = cause.getMessage().toLowerCase();
+                if (msg.contains("connection refused")
+                        || msg.contains("timeout")
+                        || msg.contains("connectex")
+                        || msg.contains("11434")) {
+                    return true;
+                }
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 }

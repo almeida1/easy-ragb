@@ -38,4 +38,28 @@ class DefaultRagTriadServiceTest {
         assertFalse(response.context().isEmpty());
         assertEquals(true, response.evaluation().isAccurate());
     }
+
+    @Test
+    void shouldReturnOfflineFallbackGracefullyWhenOllamaThrowsConnectionException() {
+        IRagAssistante failingAssistant = message -> {
+            throw new RuntimeException(new java.net.ConnectException("Connection refused: connect"));
+        };
+        IEvaluationPort evaluationPort = (question, answer, context) -> new EvaluationResult(
+                false, "Não deve ser chamado", 0.0, "Não deve ser chamado"
+        );
+
+        var adapter = new LangChainRagAdapter(failingAssistant, null);
+        DefaultRagTriadService service = new DefaultRagTriadService(
+                evaluationPort,
+                adapter,
+                adapter
+        );
+
+        RagAnswerResponse response = service.answer("Pergunta qualquer");
+
+        assertEquals(LangChainRagAdapter.OLLAMA_OFFLINE_MESSAGE, response.answer());
+        assertEquals(false, response.evaluation().isAccurate());
+        assertEquals(0.0, response.evaluation().score());
+        assertNotNull(response.evaluation().rationale());
+    }
 }

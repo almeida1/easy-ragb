@@ -32,6 +32,15 @@ public class DefaultRagTriadService implements IRagTriadService {
     public RagAnswerResponse answer(String question) {
         List<String> context = retrievalPort.retrieve(question);
         String answer = answerGenerationPort.generate(question, context);
+        if (LangChainRagAdapter.OLLAMA_OFFLINE_MESSAGE.equals(answer)) {
+            EvaluationResult offlineEvaluation = new EvaluationResult(
+                    false,
+                    "Avaliação não realizada: o serviço de IA (Ollama) está temporariamente offline ou inacessível.",
+                    0.0,
+                    "Falha de conexão com o Ollama na porta 11434."
+            );
+            return new RagAnswerResponse(answer, context, offlineEvaluation);
+        }
         EvaluationResult evaluation = evaluationPort.evaluate(question, answer, context);
         return new RagAnswerResponse(answer, context, evaluation);
     }
